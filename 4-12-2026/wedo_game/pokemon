@@ -1,0 +1,191 @@
+import random
+
+TYPE_CHART = {
+    ("Fire", "Grass"): 2.0,
+    ("Fire", "Ice"): 2.0,
+    ("Fire", "Water"): 0.5,
+    ("Fire", "Fire"): 0.5,
+    ("Water", "Fire"): 2.0,
+    ("Water", "Grass"): 0.5,
+    ("Water", "Water"): 0.5,
+    ("Grass", "Water"): 2.0,
+    ("Grass", "Fire"): 0.5,
+    ("Grass", "Grass"): 0.5,
+    ("Grass", "Flying"): 0.5,
+    ("Electric", "Water"): 2.0,
+    ("Electric", "Flying"): 2.0,
+    ("Electric", "Grass"): 0.5,
+    ("Electric", "Electric"): 0.5,
+    ("Ice", "Grass"): 2.0,
+    ("Ice", "Flying"): 2.0,
+    ("Ice", "Fire"): 0.5,
+    ("Ice", "Water"): 0.5,
+    ("Ice", "Ice"): 0.5,
+    ("Flying", "Grass"): 2.0,
+    ("Flying", "Electric"): 0.5,
+    ("Psychic", "Psychic"): 0.5,
+    ("Dark", "Psychic"): 2.0,
+    ("Ghost", "Psychic"): 2.0,
+}
+
+POKEMON = {
+    "Articuno": {
+        "type": "Ice",
+        "max_hp": 290,
+        "hp": 290,
+        "moves": {
+            "Drill Peck": ("Flying", 80),
+            "Ice Beam": ("Ice", 90),
+            "Blizzard": ("Ice", 110),
+            "Hyper Beam": ("Normal", 120),
+        },
+    },
+    "Zapdos": {
+        "type": "Electric",
+        "max_hp": 290,
+        "hp": 290,
+        "moves": {
+            "Drill Peck": ("Flying", 80),
+            "Thunderbolt": ("Electric", 90),
+            "Thunder": ("Electric", 110),
+            "Hyper Beam": ("Normal", 120),
+        },
+    },
+    "Moltres": {
+        "type": "Fire",
+        "max_hp": 290,
+        "hp": 290,
+        "moves": {
+            "Sky Attack": ("Flying", 100),
+            "Flamethrower": ("Fire", 90),
+            "Fire Blast": ("Fire", 110),
+            "Hyper Beam": ("Normal", 120),
+        },
+    },
+    "Mewtwo": {
+        "type": "Psychic",
+        "max_hp": 322,
+        "hp": 322,
+        "moves": {
+            "Swift": ("Normal", 60),
+            "Shadow Ball": ("Ghost", 80),
+            "Psychic": ("Psychic", 90),
+            "Psystrike": ("Psychic", 100),
+        },
+    },
+    "Mew": {
+        "type": "Psychic",
+        "max_hp": 310,
+        "hp": 310,
+        "moves": {
+            "Dark Pulse": ("Dark", 80),
+            "Thunderbolt": ("Electric", 90),
+            "Psychic": ("Psychic", 90),
+            "Fire Blast": ("Fire", 110),
+        },
+    },
+}
+
+def get_multiplier(move_type, target_type):
+    return TYPE_CHART.get((move_type, target_type), 1.0)
+
+def show_turn_hp(turn_num, p1_name, p1, p2_label, p2_name, p2):
+    print(f"\n--- End of Turn {turn_num} ---")
+    print(f"Player 1 ({p1_name}): {p1['hp']}/{p1['max_hp']} HP")
+    print(f"{p2_label} ({p2_name}): {p2['hp']}/{p2['max_hp']} HP")
+    print("------------------------")
+
+def choose_pokemon(player_label, names):
+    print(f"\n{player_label}, choose your Legendary Pokemon:")
+    for i, name in enumerate(names, 1):
+        print(f"{i}. {name} ({POKEMON[name]['type']} - HP: {POKEMON[name]['max_hp']})")
+
+    choice = input("Enter number: ").strip()
+    if choice.isdigit() and 1 <= int(choice) <= len(names):
+        return names[int(choice) - 1]
+    print("Invalid choice. Defaulting to Mewtwo.")
+    return "Mewtwo"
+
+def choose_move(player_label, pokemon_name, pokemon):
+    move_names = list(pokemon["moves"].keys())
+    print(f"\n{player_label}'s turn ({pokemon_name} - {pokemon['hp']}/{pokemon['max_hp']} HP):")
+    for i, move in enumerate(move_names, 1):
+        m_type, power = pokemon["moves"][move]
+        print(f"{i}. {move} ({m_type}, Power: {power})")
+
+    choice = input("Choose move number (1-4): ").strip()
+    if choice.isdigit() and 1 <= int(choice) <= len(move_names):
+        return move_names[int(choice) - 1]
+    print(f"Invalid choice. Using {move_names[0]}.")
+    return move_names[0]
+
+def attack(attacker_name, attacker, move_name, defender_name, defender):
+    move_type, base_power = attacker["moves"][move_name]
+    multiplier = get_multiplier(move_type, defender["type"])
+    stab = 1.5 if move_type == attacker["type"] else 1.0
+    damage = int(base_power * multiplier * stab)
+    defender["hp"] = max(0, defender["hp"] - damage)
+
+    print(f"\n{attacker_name} used {move_name}!")
+    if multiplier > 1.0:
+        print("It's super effective!")
+    elif multiplier < 1.0:
+        print("It's not very effective...")
+    print(f"Dealt {damage} damage to {defender_name}!")
+
+def battle():
+    names = list(POKEMON.keys())
+    print("Select Mode:")
+    print("1. Single Player (vs Computer)")
+    print("2. Multiplayer (Player 1 vs Player 2)")
+    mode = input("Enter 1 or 2: ").strip()
+    is_multiplayer = mode == "2"
+
+    p1_name = choose_pokemon("Player 1", names)
+
+    if is_multiplayer:
+        p2_name = choose_pokemon("Player 2", names)
+    else:
+        cpu_choices = [name for name in names if name != p1_name]
+        p2_name = random.choice(cpu_choices)
+
+    p1 = {
+        "type": POKEMON[p1_name]["type"],
+        "max_hp": POKEMON[p1_name]["max_hp"],
+        "hp": POKEMON[p1_name]["hp"],
+        "moves": POKEMON[p1_name]["moves"],
+    }
+    p2 = {
+        "type": POKEMON[p2_name]["type"],
+        "max_hp": POKEMON[p2_name]["max_hp"],
+        "hp": POKEMON[p2_name]["hp"],
+        "moves": POKEMON[p2_name]["moves"],
+    }
+
+    p2_label = "Player 2" if is_multiplayer else "Computer"
+    print(f"\nPlayer 1 chose {p1_name} ({p1['type']} - {p1['max_hp']} HP)!")
+    print(f"{p2_label} chose {p2_name} ({p2['type']} - {p2['max_hp']} HP)!")
+
+    turn = 1
+    while p1["hp"] > 0 and p2["hp"] > 0:
+        p1_move = choose_move("Player 1", p1_name, p1)
+        attack(p1_name, p1, p1_move, p2_name, p2)
+        if p2["hp"] == 0:
+            show_turn_hp(turn, p1_name, p1, p2_label, p2_name, p2)
+            print(f"\n{p2_name} fainted! Player 1 wins!")
+            break
+
+        if is_multiplayer:
+            p2_move = choose_move("Player 2", p2_name, p2)
+        else:
+            p2_move = random.choice(list(p2["moves"].keys()))
+
+        attack(p2_name, p2, p2_move, p1_name, p1)
+        show_turn_hp(turn, p1_name, p1, p2_label, p2_name, p2)
+        if p1["hp"] == 0:
+            print(f"\n{p1_name} fainted! {p2_label} wins!")
+            break
+
+        turn += 1
+
+battle()

@@ -1,0 +1,307 @@
+import math
+import random
+import pygame
+
+pygame.init()
+W, H = 1000, 720
+screen = pygame.display.set_mode((W, H))
+pygame.display.set_caption("Beyblade Arena")
+clock = pygame.time.Clock()
+
+# Colors
+WHITE = (245, 245, 245)
+DARK = (15, 19, 31)
+PANEL = (25, 32, 49)
+CYAN = (55, 220, 245)
+RED = (245, 75, 90)
+GOLD = (255, 205, 70)
+GREEN = (90, 225, 140)
+GREY = (130, 145, 165)
+
+# Fonts
+font = pygame.font.SysFont("arial", 22, bold=True)
+small = pygame.font.SysFont("arial", 16)
+big = pygame.font.SysFont("arial", 48, bold=True)
+
+# Arena Constants
+cx, cy = 490, 365
+arena_r = 285
+top_r = 25
+
+
+def clamp(v, low, high):
+    return max(low, min(high, v))
+
+
+def vec(x, y):
+    return pygame.Vector2(x, y)
+
+
+class Bey:
+    def __init__(self, x, y, name, color, accent, player=False):
+        self.pos = vec(x, y)
+        self.vel = vec(0, 0)
+        self.name = name
+        self.color = color
+        self.accent = accent
+        self.player = player
+        self.angle = random.random() * math.tau
+        self.stamina = 100.0
+        self.spin = 1.0
+        self.cooldown = 0.0
+        self.boost = 0.0
+        self.flash = 0.0
+        self.knockouts = 0
+
+    def update(self, dt):
+        self.pos += self.vel * dt
+        self.vel *= 0.992 ** (dt * 60)
+        self.angle += (5.5 + self.spin * 7) * dt
+        self.cooldown = max(0, self.cooldown - dt)
+        self.boost = max(0, self.boost - dt)
+        self.flash = max(0, self.flash - dt)
+        self.stamina = max(0, self.stamina - dt * (1.6 + self.vel.length() * 0.006))
+        self.spin = self.stamina / 100
+
+    def draw(self, surf):
+        x, y = int(self.pos.x), int(self.pos.y)
+        glow = pygame.Surface((100, 100), pygame.SRCALPHA)
+        pygame.draw.circle(glow, (*self.color, 35), (50, 50), 38)
+        surf.blit(glow, (x - 50, y - 50))
+
+        pygame.draw.circle(surf, (5, 8, 15), (x + 3, y + 5), top_r + 2)
+        pygame.draw.circle(surf, self.color, (x, y), top_r)
+        pygame.draw.circle(surf, self.accent, (x, y), top_r - 5, 4)
+        pygame.draw.circle(surf, (20, 25, 40), (x, y), 9)
+        pygame.draw.circle(surf, self.accent, (x, y), 5)
+
+        for i in range(4):
+            a = self.angle + i * math.pi / 2
+            x1 = x + math.cos(a) * 9
+            y1 = y + math.sin(a) * 9
+            x2 = x + math.cos(a) * 21
+            y2 = y + math.sin(a) * 21
+            pygame.draw.line(surf, WHITE, (x1, y1), (x2, y2), 3)
+
+        if self.flash > 0:
+            pygame.draw.circle(surf, WHITE, (x, y), top_r + 7, 3)
+
+
+def draw_arena():
+    screen.fill(DARK)
+    pygame.draw.circle(screen, (8, 11, 20), (cx, cy + 12), arena_r + 16)
+    pygame.draw.circle(screen, (35, 45, 67), (cx, cy), arena_r + 10)
+    pygame.draw.circle(screen, (100, 122, 155), (cx, cy), arena_r + 4, 5)
+    pygame.draw.circle(screen, (26, 38, 60), (cx, cy), arena_r)
+    pygame.draw.circle(screen, (50, 68, 96), (cx, cy), arena_r - 35, 3)
+    pygame.draw.circle(screen, (40, 55, 82), (cx, cy), arena_r - 95, 2)
+    pygame.draw.circle(screen, (33, 48, 74), (cx, cy), 65, 2)
+
+    for i in range(24):
+        a = i * math.tau / 24
+        x1 = cx + math.cos(a) * (arena_r - 8)
+        y1 = cy + math.sin(a) * (arena_r - 8)
+        x2 = cx + math.cos(a) * (arena_r - 24)
+        y2 = cy + math.sin(a) * (arena_r - 24)
+        pygame.draw.line(screen, (82, 105, 140), (x1, y1), (x2, y2), 2)
+
+    pygame.draw.circle(screen, (70, 90, 125), (cx, cy), 8)
+
+
+def bar(x, y, width, height, value, color):
+    pygame.draw.rect(screen, (50, 58, 75), (x, y, width, height), border_radius=6)
+    fill = int(width * clamp(value, 0, 100) / 100)
+    if fill:
+        pygame.draw.rect(screen, color, (x, y, fill, height), border_radius=6)
+    pygame.draw.rect(screen, (110, 125, 150), (x, y, width, height), 2, border_radius=6)
+
+
+def label(text, x, y, color=WHITE, f=font):
+    screen.blit(f.render(text, True, color), (x, y))
+
+
+def new_round():
+    p = Bey(cx - 105, cy + 45, "PHOENIX", (235, 75, 85), (255, 205, 90), True)
+    e = Bey(cx + 105, cy - 45, "VALKYRIE", (55, 155, 245), (120, 235, 255))
+    return p, e
+
+
+def burst(bey, other):
+    if bey.cooldown > 0 or bey.stamina < 8:
+        return
+    direction = other.pos - bey.pos
+    if direction.length_squared() == 0:
+        direction = vec(1, 0)
+    direction = direction.normalize()
+    bey.vel += direction * 420
+    other.vel -= direction * 260
+    bey.stamina = max(0, bey.stamina - 7)
+    bey.cooldown = 3.0
+    bey.flash = 0.25
+    other.flash = 0.18
+
+
+def collide(a, b):
+    delta = b.pos - a.pos
+    dist = delta.length()
+    min_dist = top_r * 2
+    if dist < min_dist:
+        if dist == 0:
+            delta = vec(1, 0)
+            dist = 1
+        normal = delta / dist
+        overlap = min_dist - dist
+        a.pos -= normal * (overlap / 2)
+        b.pos += normal * (overlap / 2)
+
+        rel = b.vel - a.vel
+        impact = rel.dot(normal)
+        if impact < 0:
+            impulse = -(1.65) * impact / 2
+            a.vel -= normal * impulse
+            b.vel += normal * impulse
+        else:
+            a.vel -= normal * 95
+            b.vel += normal * 95
+
+        a.stamina = max(0, a.stamina - 1.4)
+        b.stamina = max(0, b.stamina - 1.4)
+        a.flash = 0.1
+        b.flash = 0.1
+
+
+def wall_check(bey):
+    delta = bey.pos - vec(cx, cy)
+    dist = delta.length()
+    limit = arena_r - top_r - 5
+    if dist > limit:
+        normal = delta.normalize()
+        if dist > arena_r + 8:
+            bey.stamina = 0
+        else:
+            bey.pos = vec(cx, cy) + normal * limit
+            outward = bey.vel.dot(normal)
+            if outward > 0:
+                bey.vel -= normal * outward * 1.65
+            bey.stamina = max(0, bey.stamina - 2.2)
+            bey.flash = 0.12
+
+
+def computer_move(cpu, player, dt):
+    to_player = player.pos - cpu.pos
+    distance = to_player.length()
+    if distance > 1:
+        direction = to_player.normalize()
+        tangent = vec(-direction.y, direction.x)
+        target = direction * 0.68 + tangent * 0.52
+        if distance < 105:
+            target = -direction * 0.8 + tangent * 0.7
+        cpu.vel += target * 155 * dt
+        if cpu.vel.length() > 205:
+            cpu.vel.scale_to_length(205)
+
+    if cpu.cooldown <= 0 and distance < 115 and random.random() < 0.012:
+        burst(cpu, player)
+
+
+def draw_ui(player, cpu, round_num, message, message_timer, paused, game_over):
+    # Top HUD
+    pygame.draw.rect(screen, PANEL, (0, 0, W, 88))
+    label("BEYBLADE ARENA", 24, 15, GOLD, big)
+    label("REAL-TIME BATTLE", 29, 62, GREY, small)
+
+    label("PHOENIX (YOU)", 665, 12, (255, 135, 140))
+    bar(665, 42, 135, 16, player.stamina, RED)
+    label(f"{int(player.stamina)}%", 808, 39, WHITE, small)
+
+    label("VALKYRIE (CPU)", 835, 12, (120, 200, 255))
+    bar(835, 42, 120, 16, cpu.stamina, CYAN)
+    label(f"{int(cpu.stamina)}%", 960, 39, WHITE, small)
+
+    # Bottom HUD
+    pygame.draw.rect(screen, PANEL, (0, 665, W, 55))
+    label("MOVE: W A S D", 22, 682, WHITE, small)
+    label("SPECIAL BURST: SPACE", 205, 682, GOLD, small)
+    label("BOOST: SHIFT", 435, 682, WHITE, small)
+
+    burst_status = "YES" if player.cooldown <= 0 else f"{round(player.cooldown, 1)}s"
+    burst_color = GREEN if player.cooldown <= 0 else GREY
+    label(f"BURST READY: {burst_status}", 625, 682, burst_color, small)
+    label(f"ROUND {round_num}", 865, 682, WHITE, small)
+
+    # Center Messages
+    if message_timer > 0 and not game_over:
+        txt = big.render(message, True, GOLD)
+        screen.blit(txt, txt.get_rect(center=(cx, cy - 5)))
+
+    if paused:
+        txt = big.render("PAUSED", True, WHITE)
+        screen.blit(txt, txt.get_rect(center=(cx, cy - 65)))
+
+
+def main():
+    player, cpu = new_round()
+    running = True
+    paused = False
+    game_over = False
+    winner = ""
+    message = "3... 2... 1... LET IT RIP!"
+    message_timer = 2.0
+    round_num = 1
+    elapsed = 0
+
+    while running:
+        dt = min(clock.tick(60) / 1000, 0.033)
+        elapsed += dt
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+                if event.key == pygame.K_p and not game_over:
+                    paused = not paused
+                if event.key == pygame.K_SPACE and not paused and not game_over:
+                    burst(player, cpu)
+                if event.key == pygame.K_r:
+                    player, cpu = new_round()
+                    paused = False
+                    game_over = False
+                    winner = ""
+                    message = "3... 2... 1... LET IT RIP!"
+                    message_timer = 2.0
+                    round_num += 1
+
+        if not paused and not game_over:
+            keys = pygame.key.get_pressed()
+            move = vec(0, 0)
+            if keys[pygame.K_w] or keys[pygame.K_UP]:
+                move.y -= 1
+            if keys[pygame.K_s] or keys[pygame.K_DOWN]:
+                move.y += 1
+            if keys[pygame.K_a] or keys[pygame.K_LEFT]:
+                move.x -= 1
+            if keys[pygame.K_d] or keys[pygame.K_RIGHT]:
+                move.x += 1
+
+            if move.length_squared() > 0:
+                move = move.normalize()
+                speed = 340 if keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT] else 235
+                player.vel += move * speed * dt
+                if player.vel.length() > speed:
+                    player.vel.scale_to_length(speed)
+
+            computer_move(cpu, player, dt)
+            player.update(dt)
+            cpu.update(dt)
+            collide(player, cpu)
+            wall_check(player)
+            wall_check(cpu)
+
+            if player.stamina <= 0 or cpu.stamina <= 0:
+                game_over = True
+                if player.stamina > cpu.stamina:
+                    winner = "PHOENIX WINS!"
+                elif cpu.stamina > player.stamina:
+                    winner = "VALKYRIE WINS!"

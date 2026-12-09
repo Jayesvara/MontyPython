@@ -1,0 +1,480 @@
+import os
+import random
+import pygame
+
+pygame.init()
+
+WIDTH, HEIGHT = 980, 620
+FPS = 60
+ROWS, COLS = 5, 9
+CELL_W, CELL_H = 85, 95
+GRID_X, GRID_Y = 170, 110
+HIGHSCORE_FILE = "pvz_highscore.txt"
+
+WHITE = (255, 255, 255)
+BLACK = (20, 20, 20)
+GREEN_LIGHT = (110, 195, 75)
+GREEN_DARK = (95, 180, 65)
+BROWN = (139, 90, 43)
+YELLOW = (255, 220, 40)
+ORANGE = (240, 140, 30)
+RED = (215, 50, 50)
+GRAY = (140, 145, 155)
+DARK_GRAY = (55, 60, 68)
+ZOMBIE_GREEN = (105, 140, 95)
+SKY_BLUE = (135, 206, 235)
+
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("Plants vs. Zombies - Python OOP")
+clock = pygame.time.Clock()
+
+font_sm = pygame.font.SysFont("arial", 16, bold=True)
+font_md = pygame.font.SysFont("arial", 22, bold=True)
+font_lg = pygame.font.SysFont("arial", 44, bold=True)
+
+
+def load_high_score():
+    if os.path.exists(HIGHSCORE_FILE):
+        with open(HIGHSCORE_FILE, "r") as f:
+            data = f.read().strip()
+            if data.isdigit():
+                return int(data)
+    return 0
+
+
+def save_high_score(score):
+    best = load_high_score()
+    if score > best:
+        with open(HIGHSCORE_FILE, "w") as f:
+            f.write(str(score))
+        return score
+    return best
+
+
+class Sun:
+    def __init__(self, x, y, target_y, value=25):
+        self.x = x
+        self.y = y
+        self.target_y = target_y
+        self.value = value
+        self.radius = 20
+        self.life_timer = 600
+
+    def update(self):
+        if self.y < self.target_y:
+            self.y += 1.5
+        self.life_timer -= 1
+
+    def draw(self, surf):
+        pygame.draw.circle(surf, ORANGE, (int(self.x), int(self.y)), self.radius + 3)
+        pygame.draw.circle(surf, YELLOW, (int(self.x), int(self.y)), self.radius)
+        txt = font_sm.render(str(self.value), True, BLACK)
+        surf.blit(txt, (int(self.x) - txt.get_width() // 2, int(self.y) - 9))
+
+    def is_clicked(self, pos):
+        dx = pos[0] - self.x
+        dy = pos[1] - self.y
+        return dx * dx + dy * dy <= (self.radius + 6) ** 2
+
+
+class Pea:
+    def __init__(self, x, y, row):
+        self.x = x
+        self.y = y
+        self.row = row
+        self.speed = 6
+        self.damage = 20
+        self.radius = 8
+        self.active = True
+
+    def update(self):
+        self.x += self.speed
+        if self.x > WIDTH:
+            self.active = False
+
+    def draw(self, surf):
+        pygame.draw.circle(surf, (40, 230, 60), (int(self.x), int(self.y)), self.radius)
+        pygame.draw.circle(surf, BLACK, (int(self.x), int(self.y)), self.radius, 2)
+
+
+class Plant:
+    def __init__(self, row, col, hp, cost):
+        self.row = row
+        self.col = col
+        self.hp = hp
+        self.max_hp = hp
+        self.cost = cost
+        self.x = GRID_X + col * CELL_W + CELL_W // 2
+        self.y = GRID_Y + row * CELL_H + CELL_H // 2
+
+    def update(self, game):
+        pass
+
+    def draw_health_bar(self, surf):
+        if self.hp < self.max_hp:
+            bar_w = 54
+            ratio = max(0, self.hp / self.max_hp)
+            pygame.draw.rect(surf, RED, (self.x - bar_w // 2, self.y + 30, bar_w, 6))
+            pygame.draw.rect(surf, (50, 220, 50), (self.x - bar_w // 2, self.y + 30, int(bar_w * ratio), 6))
+
+
+class Peashooter(Plant):
+    COST = 100
+
+    def __init__(self, row, col):
+        super().__init__(row, col, hp=100, cost=Peashooter.COST)
+        self.cooldown = 0
+
+    def update(self, game):
+        if self.cooldown > 0:
+            self.cooldown -= 1
+        zombie_in_lane = any(z.row == self.row and z.x > self.x for z in game.zombies)
+        if zombie_in_lane and self.cooldown == 0:
+            game.peas.append(Pea(self.x + 20, self.y - 8, self.row))
+            self.cooldown = 85
+
+    def draw(self, surf):
+        pygame.draw.circle(surf, (30, 160, 40), (self.x, self.y), 24)
+        pygame.draw.rect(surf, (30, 160, 40), (self.x + 10, self.y - 12, 22, 16))
+        pygame.draw.circle(surf, BLACK, (self.x + 6, self.y - 8), 4)
+        self.draw_health_bar(surf)
+
+
+class Sunflower(Plant):
+    COST = 50
+
+    def __init__(self, row, col):
+        super().__init__(row, col, hp=80, cost=Sunflower.COST)
+        self.timer = 240
+
+    def update(self, game):
+        self.timer -= 1
+        if self.timer <= 0:
+            game.suns.append(Sun(self.x + random.randint(-15, 15), self.y - 10, self.y + 15, 25))
+            self.timer = 480
+
+    def draw(self, surf):
+        pygame.draw.circle(surf, ORANGE, (self.x, self.y), 26)
+        pygame.draw.circle(surf, BROWN, (self.x, self.y), 14)
+        self.draw_health_bar(surf)
+
+
+class WallNut(Plant):
+    COST = 50
+
+    def __init__(self, row, col):
+        super().__init__(row, col, hp=400, cost=WallNut.COST)
+
+    def draw(self, surf):
+        pygame.draw.ellipse(surf, BROWN, (self.x - 22, self.y - 28, 44, 56))
+        pygame.draw.circle(surf, WHITE, (self.x - 7, self.y - 8), 5)
+        pygame.draw.circle(surf, WHITE, (self.x + 7, self.y - 8), 5)
+        pygame.draw.circle(surf, BLACK, (self.x - 7, self.y - 8), 2)
+        pygame.draw.circle(surf, BLACK, (self.x + 7, self.y - 8), 2)
+        self.draw_health_bar(surf)
+
+
+class CherryBomb(Plant):
+    COST = 150
+
+    def __init__(self, row, col):
+        super().__init__(row, col, hp=9999, cost=CherryBomb.COST)
+        self.fuse = 45
+
+    def update(self, game):
+        self.fuse -= 1
+        if self.fuse <= 0:
+            for z in game.zombies:
+                if abs(z.row - self.row) <= 1 and abs(z.x - self.x) <= CELL_W * 1.6:
+                    z.hp -= 300
+            game.explosions.append([self.x, self.y, 18])
+            game.grid[self.row][self.col] = None
+
+    def draw(self, surf):
+        scale = 2 if self.fuse % 6 < 3 else 0
+        pygame.draw.circle(surf, RED, (self.x - 12, self.y + 6), 15 + scale)
+        pygame.draw.circle(surf, RED, (self.x + 12, self.y + 8), 15 + scale)
+        pygame.draw.line(surf, (40, 140, 40), (self.x - 12, self.y - 8), (self.x, self.y - 26), 3)
+        pygame.draw.line(surf, (40, 140, 40), (self.x + 12, self.y - 6), (self.x, self.y - 26), 3)
+
+
+class Zombie:
+    def __init__(self, row, hp=100, speed=0.38, points=100):
+        self.row = row
+        self.x = WIDTH + 20
+        self.y = GRID_Y + row * CELL_H + CELL_H // 2
+        self.hp = hp
+        self.max_hp = hp
+        self.speed = speed
+        self.damage = 0.45
+        self.points = points
+
+    def update(self, game):
+        col = int((self.x - GRID_X) // CELL_W)
+        target_plant = None
+        if 0 <= col < COLS:
+            plant = game.grid[self.row][col]
+            if plant and abs(self.x - plant.x) < 34:
+                target_plant = plant
+
+        if target_plant:
+            target_plant.hp -= self.damage
+            if target_plant.hp <= 0:
+                game.grid[self.row][col] = None
+        else:
+            self.x -= self.speed
+
+    def draw_body(self, surf):
+        pygame.draw.rect(surf, (70, 80, 115), (int(self.x) - 14, int(self.y) - 10, 28, 38))
+        pygame.draw.circle(surf, ZOMBIE_GREEN, (int(self.x), int(self.y) - 22), 16)
+        pygame.draw.circle(surf, RED, (int(self.x) - 5, int(self.y) - 24), 3)
+
+    def draw_health_bar(self, surf):
+        bar_w = 46
+        ratio = max(0, self.hp / self.max_hp)
+        pygame.draw.rect(surf, RED, (int(self.x) - bar_w // 2, int(self.y) - 52, bar_w, 5))
+        pygame.draw.rect(surf, (50, 220, 50), (int(self.x) - bar_w // 2, int(self.y) - 52, int(bar_w * ratio), 5))
+
+    def draw(self, surf):
+        self.draw_body(surf)
+        self.draw_health_bar(surf)
+
+
+class ConeheadZombie(Zombie):
+    def __init__(self, row):
+        super().__init__(row, hp=220, speed=0.36, points=200)
+
+    def draw(self, surf):
+        self.draw_body(surf)
+        if self.hp > 100:
+            pts = [(int(self.x) - 13, int(self.y) - 34), (int(self.x) + 13, int(self.y) - 34), (int(self.x), int(self.y) - 54)]
+            pygame.draw.polygon(surf, ORANGE, pts)
+        self.draw_health_bar(surf)
+
+
+class BucketheadZombie(Zombie):
+    def __init__(self, row):
+        super().__init__(row, hp=380, speed=0.34, points=350)
+
+    def draw(self, surf):
+        self.draw_body(surf)
+        if self.hp > 100:
+            pygame.draw.rect(surf, GRAY, (int(self.x) - 14, int(self.y) - 50, 28, 20))
+            pygame.draw.rect(surf, BLACK, (int(self.x) - 14, int(self.y) - 50, 28, 20), 2)
+        self.draw_health_bar(surf)
+
+
+PLANT_CARDS = [
+    {"name": "Sunflower", "cls": Sunflower, "cost": Sunflower.COST, "color": ORANGE},
+    {"name": "Peashooter", "cls": Peashooter, "cost": Peashooter.COST, "color": GREEN_LIGHT},
+    {"name": "Wall-nut", "cls": WallNut, "cost": WallNut.COST, "color": BROWN},
+    {"name": "Cherry Bomb", "cls": CherryBomb, "cost": CherryBomb.COST, "color": RED},
+]
+
+
+class Game:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.grid = [[None for _ in range(COLS)] for _ in range(ROWS)]
+        self.zombies = []
+        self.peas = []
+        self.suns = []
+        self.explosions = []
+        self.sun_count = 150
+        self.score = 0
+        self.high_score = load_high_score()
+        self.selected_card = None
+        self.sky_sun_timer = 220
+        self.wave_queue = self.build_waves()
+        self.total_zombies = len(self.wave_queue)
+        self.zombies_defeated = 0
+        self.spawn_timer = 180
+        self.state = "PLAYING"
+
+    def build_waves(self):
+        waves = (
+            [Zombie] * 4
+            + [Zombie, ConeheadZombie, Zombie, ConeheadZombie]
+            + [ConeheadZombie, BucketheadZombie, Zombie, BucketheadZombie, ConeheadZombie, BucketheadZombie]
+        )
+        return waves
+
+    def handle_click(self, pos):
+        if self.state != "PLAYING":
+            self.reset()
+            return
+
+        for s in self.suns[:]:
+            if s.is_clicked(pos):
+                self.sun_count += s.value
+                self.suns.remove(s)
+                return
+
+        for idx, card in enumerate(PLANT_CARDS):
+            rect = pygame.Rect(170 + idx * 125, 14, 115, 76)
+            if rect.collidepoint(pos):
+                if self.sun_count >= card["cost"]:
+                    self.selected_card = None if self.selected_card == idx else idx
+                return
+
+        if GRID_X <= pos[0] < GRID_X + COLS * CELL_W and GRID_Y <= pos[1] < GRID_Y + ROWS * CELL_H:
+            col = (pos[0] - GRID_X) // CELL_W
+            row = (pos[1] - GRID_Y) // CELL_H
+            if self.selected_card is not None and self.grid[row][col] is None:
+                card = PLANT_CARDS[self.selected_card]
+                if self.sun_count >= card["cost"]:
+                    self.grid[row][col] = card["cls"](row, col)
+                    self.sun_count -= card["cost"]
+                    self.selected_card = None
+
+    def update(self):
+        if self.state != "PLAYING":
+            return
+
+        self.sky_sun_timer -= 1
+        if self.sky_sun_timer <= 0:
+            sx = random.randint(GRID_X + 30, GRID_X + COLS * CELL_W - 30)
+            ty = random.randint(GRID_Y + 40, GRID_Y + ROWS * CELL_H - 30)
+            self.suns.append(Sun(sx, 80, ty, 25))
+            self.sky_sun_timer = 360
+
+        if self.wave_queue:
+            self.spawn_timer -= 1
+            if self.spawn_timer <= 0:
+                z_cls = self.wave_queue.pop(0)
+                self.zombies.append(z_cls(random.randint(0, ROWS - 1)))
+                self.spawn_timer = max(110, 290 - self.zombies_defeated * 10)
+
+        for r in range(ROWS):
+            for c in range(COLS):
+                if self.grid[r][c]:
+                    self.grid[r][c].update(self)
+
+        for p in self.peas[:]:
+            p.update()
+            for z in self.zombies:
+                if z.row == p.row and abs(z.x - p.x) < 22:
+                    z.hp -= p.damage
+                    p.active = False
+                    break
+            if not p.active:
+                self.peas.remove(p)
+
+        for z in self.zombies[:]:
+            z.update(self)
+            if z.hp <= 0:
+                self.score += z.points
+                self.zombies_defeated += 1
+                self.zombies.remove(z)
+            elif z.x < GRID_X - 25:
+                self.high_score = save_high_score(self.score)
+                self.state = "DEFEAT"
+                return
+
+        for s in self.suns[:]:
+            s.update()
+            if s.life_timer <= 0:
+                self.suns.remove(s)
+
+        for exp in self.explosions[:]:
+            exp[2] -= 1
+            if exp[2] <= 0:
+                self.explosions.remove(exp)
+
+        if not self.wave_queue and not self.zombies:
+            self.score += self.sun_count
+            self.high_score = save_high_score(self.score)
+            self.state = "VICTORY"
+
+    def draw(self, surf):
+        surf.fill(SKY_BLUE)
+        pygame.draw.rect(surf, DARK_GRAY, (0, 0, WIDTH, 100))
+        pygame.draw.rect(surf, (175, 130, 85), (0, 100, GRID_X, HEIGHT - 100))
+
+        pygame.draw.circle(surf, YELLOW, (52, 42), 24)
+        sun_txt = font_md.render(str(self.sun_count), True, WHITE)
+        surf.blit(sun_txt, (52 - sun_txt.get_width() // 2, 70))
+
+        for idx, card in enumerate(PLANT_CARDS):
+            rect = pygame.Rect(170 + idx * 125, 14, 115, 76)
+            affordable = self.sun_count >= card["cost"]
+            bg = card["color"] if affordable else (90, 90, 90)
+            pygame.draw.rect(surf, bg, rect, border_radius=8)
+            border = YELLOW if self.selected_card == idx else BLACK
+            pygame.draw.rect(surf, border, rect, 3, border_radius=8)
+            name_t = font_sm.render(card["name"], True, WHITE)
+            cost_t = font_sm.render(f"{card['cost']} Sun", True, YELLOW if affordable else WHITE)
+            surf.blit(name_t, (rect.centerx - name_t.get_width() // 2, rect.y + 14))
+            surf.blit(cost_t, (rect.centerx - cost_t.get_width() // 2, rect.y + 44))
+
+        score_t = font_sm.render(f"Score: {self.score}", True, WHITE)
+        best_t = font_sm.render(f"High Score: {self.high_score}", True, YELLOW)
+        wave_t = font_sm.render(f"Zombies Left: {len(self.wave_queue) + len(self.zombies)}/{self.total_zombies}", True, WHITE)
+        surf.blit(score_t, (WIDTH - 220, 16))
+        surf.blit(best_t, (WIDTH - 220, 42))
+        surf.blit(wave_t, (WIDTH - 220, 68))
+
+        for r in range(ROWS):
+            for c in range(COLS):
+                color = GREEN_LIGHT if (r + c) % 2 == 0 else GREEN_DARK
+                cell_rect = pygame.Rect(GRID_X + c * CELL_W, GRID_Y + r * CELL_H, CELL_W, CELL_H)
+                pygame.draw.rect(surf, color, cell_rect)
+                pygame.draw.rect(surf, (80, 155, 55), cell_rect, 1)
+
+        for r in range(ROWS):
+            for c in range(COLS):
+                if self.grid[r][c]:
+                    self.grid[r][c].draw(surf)
+
+        for p in self.peas:
+            p.draw(surf)
+
+        for z in sorted(self.zombies, key=lambda item: item.row):
+            z.draw(surf)
+
+        for exp in self.explosions:
+            pygame.draw.circle(surf, ORANGE, (exp[0], exp[1]), 65)
+            pygame.draw.circle(surf, YELLOW, (exp[0], exp[1]), 40)
+
+        for s in self.suns:
+            s.draw(surf)
+
+        if self.state in ("VICTORY", "DEFEAT"):
+            overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 175))
+            surf.blit(overlay, (0, 0))
+            title = "VICTORY! ALL WAVES DEFEATED!" if self.state == "VICTORY" else "THE ZOMBIES ATE YOUR BRAINS!"
+            color = YELLOW if self.state == "VICTORY" else RED
+            t1 = font_lg.render(title, True, color)
+            t2 = font_md.render(f"Final Score: {self.score}   |   High Score: {self.high_score}", True, WHITE)
+            t3 = font_md.render("Click anywhere to play again", True, WHITE)
+            surf.blit(t1, (WIDTH // 2 - t1.get_width() // 2, HEIGHT // 2 - 70))
+            surf.blit(t2, (WIDTH // 2 - t2.get_width() // 2, HEIGHT // 2))
+            surf.blit(t3, (WIDTH // 2 - t3.get_width() // 2, HEIGHT // 2 + 50))
+
+
+def main():
+    game = Game()
+    running = True
+    while running:
+        clock.tick(FPS)
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                game.handle_click(event.pos)
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    game.selected_card = None
+
+        game.update()
+        game.draw(screen)
+        pygame.display.flip()
+
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    main()
