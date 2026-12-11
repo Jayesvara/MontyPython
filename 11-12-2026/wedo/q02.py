@@ -1,0 +1,6 @@
+tuple1=(2,4,6,8,10,2)
+print("The first element is",tuple1[0])
+print("The fourth element is",tuple1[3])
+print("The Element at 1+4 is",tuple1[1+4])
+print("The element at 3-2 is",tuple1[3-2])
+print("The last element is",tuple1[-1])
